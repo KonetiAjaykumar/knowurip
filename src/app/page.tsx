@@ -70,6 +70,7 @@ export default function HomePage() {
   const [shared, setShared] = useState(false);
   const [liveClock, setLiveClock] = useState("");
   const [clientInfo, setClientInfo] = useState<ClientInfo | null>(null);
+  const [flagError, setFlagError] = useState(false);
 
   // Fetch IP details from server endpoint (auto-detect or query custom IP)
   const fetchIPData = useCallback(async (ipQuery?: string) => {
@@ -83,6 +84,7 @@ export default function HomePage() {
       }
       const ipJson: IPData = await res.json();
       setData(ipJson);
+      setFlagError(false);
       setSearchQuery(ipJson.ip); // Keep input in sync with loaded data
       if (ipQuery) {
         setActiveIp(ipJson.ip);
@@ -383,15 +385,15 @@ export default function HomePage() {
                     <div>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block">GEOGRAPHY</span>
                       <div className="flex items-center gap-1.5 pt-0.5">
-                        <img 
-                          src={data.countryFlagUrl} 
-                          alt={data.country} 
-                          loading="lazy"
-                          className="w-4.5 h-3 object-cover rounded-sm border border-slate-200 dark:border-white/5" 
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = "none";
-                          }}
-                        />
+                        {data.countryFlagUrl && !flagError && (
+                          <img 
+                            src={data.countryFlagUrl} 
+                            alt={data.country} 
+                            loading="lazy"
+                            className="w-4.5 h-3 object-cover rounded-sm border border-slate-200 dark:border-white/5" 
+                            onError={() => setFlagError(true)}
+                          />
+                        )}
                         <span className="text-slate-900 dark:text-white font-semibold">{data.city}, {data.region}, {data.country}</span>
                       </div>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block pt-0.5">Postal: {data.postal}</span>
