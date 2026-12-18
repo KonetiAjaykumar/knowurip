@@ -43,6 +43,7 @@ interface IPData {
     proxy: boolean | null;
     tor: boolean | null;
     hosting: boolean | null;
+    riskScore: number | null;
   };
   isLocalHost: boolean;
 }
@@ -530,6 +531,16 @@ export default function HomePage() {
                       </div>
                     ))}
                     <p className="text-slate-600 dark:text-slate-400">These signals do not tell you whether an IP is safe or malicious.</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-semibold text-slate-900 dark:text-white">Risk Assessment</h4>
+                      <span className="font-bold px-2 py-0.5 rounded text-[10px] border bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-transparent">
+                        {typeof data.security.riskScore === "number" ? `${data.security.riskScore}/100` : "Unknown"}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-400">Estimated by ProxyCheck.io. A score is not proof that an IP is safe or malicious.</p>
                   </div>
 
                   {!activeLookup && clientInfo && (

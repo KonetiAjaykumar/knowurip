@@ -24,6 +24,7 @@ interface IPDataResponse {
     proxy: boolean | null;
     tor: boolean | null;
     hosting: boolean | null;
+    riskScore: number | null;
   };
   isLocalHost: boolean;
 }
@@ -80,7 +81,7 @@ function getClientIp(req: NextRequest): string {
 
 // Only explicit provider detections are known; an error is not a negative result.
 async function checkVpnProxy(ip: string): Promise<IPDataResponse["security"]> {
-  const unknown = { vpn: null, proxy: null, tor: null, hosting: null };
+  const unknown = { vpn: null, proxy: null, tor: null, hosting: null, riskScore: null };
   if (!ip || isPrivateIp(ip)) return unknown;
 
   try {
@@ -98,6 +99,8 @@ async function checkVpnProxy(ip: string): Promise<IPDataResponse["security"]> {
       proxy: reported(detections.proxy),
       tor: reported(detections.tor),
       hosting: reported(detections.hosting),
+      riskScore: typeof detections.risk === "number" && Number.isFinite(detections.risk)
+        && detections.risk >= 0 && detections.risk <= 100 ? detections.risk : null,
     };
   } catch {
     return unknown;
