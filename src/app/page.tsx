@@ -33,17 +33,16 @@ interface IPData {
   countryFlagUrl: string;
   postal: string;
   timezone: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   asn: string;
   isp: string;
   organization: string;
   security: {
-    vpn: boolean;
-    proxy: boolean;
-    tor: boolean;
-    hosting: boolean;
-    riskLevel: "Low" | "Medium" | "High";
+    vpn: boolean | null;
+    proxy: boolean | null;
+    tor: boolean | null;
+    hosting: boolean | null;
   };
   isLocalHost: boolean;
 }
@@ -56,6 +55,16 @@ interface ClientInfo {
   localTime: string;
 }
 
+function signalLabel(value: boolean | null) {
+  return value === true ? "Detected" : value === false ? "Not detected" : "Unknown";
+}
+
+function signalColor(value: boolean | null) {
+  if (value === true) return "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-transparent";
+  if (value === false) return "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-transparent";
+  return "bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-transparent";
+}
+
 export default function HomePage() {
   const [data, setData] = useState<IPData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,7 +72,7 @@ export default function HomePage() {
   
   // Search & Query states
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeIp, setActiveIp] = useState<string | null>(null);
+  const [activeLookup, setActiveLookup] = useState<string | null>(null);
 
   // Interactive Feedbacks
   const [copied, setCopied] = useState(false);
@@ -74,6 +83,7 @@ export default function HomePage() {
 
   // Fetch IP details from server endpoint (auto-detect or query custom IP)
   const fetchIPData = useCallback(async (ipQuery?: string) => {
+    setActiveLookup(ipQuery ?? null);
     setLoading(true);
     setError(null);
     try {
@@ -85,12 +95,7 @@ export default function HomePage() {
       const ipJson: IPData = await res.json();
       setData(ipJson);
       setFlagError(false);
-      setSearchQuery(ipJson.ip); // Keep input in sync with loaded data
-      if (ipQuery) {
-        setActiveIp(ipJson.ip);
-      } else {
-        setActiveIp(null);
-      }
+      setSearchQuery(ipQuery ?? ipJson.ip);
     } catch (err: any) {
       console.error(err);
       setError(err.message || "Unable to retrieve network details.");
@@ -173,7 +178,7 @@ export default function HomePage() {
   const handleExportJSON = () => {
     if (!data) return;
     const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(
-      JSON.stringify({ ...data, clientInfo }, null, 2)
+      JSON.stringify(activeLookup ? data : { ...data, clientInfo }, null, 2)
     )}`;
     const downloadAnchor = document.createElement("a");
     downloadAnchor.setAttribute("href", jsonString);
@@ -185,7 +190,7 @@ export default function HomePage() {
 
   const handleShare = () => {
     if (!data) return;
-    const shareText = `KnowUrIP Network Identity:\nIP: ${data.ip}\nLocation: ${data.city}, ${data.country}\nISP: ${data.isp}\nVPN Detected: ${data.security.vpn ? "Yes" : "No"}`;
+    const shareText = `KnowUrIP Network Identity:\nIP: ${data.ip}\nLocation: ${data.city}, ${data.country}\nISP: ${data.isp}\nVPN: ${signalLabel(data.security.vpn)}`;
     
     if (navigator.share) {
       navigator.share({
@@ -200,16 +205,20 @@ export default function HomePage() {
     }
   };
 
+  const coordinates = data && !data.isLocalHost && data.latitude !== null && data.longitude !== null
+    ? [data.latitude, data.longitude] as const
+    : null;
+
   return (
     <div className="relative min-h-[calc(100vh-8rem)] overflow-hidden flex flex-col justify-between bg-white dark:bg-slate-950 transition-colors duration-300">
       {/* Background Animated Map Component */}
       {data && !loading && !error && (
         <WorldMap
-          userLatitude={data.latitude}
-          userLongitude={data.longitude}
+          userLatitude={coordinates?.[0] ?? 0}
+          userLongitude={coordinates?.[1] ?? 0}
           userCity={data.city}
           userCountry={data.country}
-          isLocalHost={data.isLocalHost}
+          isLocalHost={!coordinates}
         />
       )}
 
@@ -266,7 +275,7 @@ export default function HomePage() {
             <h3 className="text-slate-900 dark:text-white font-bold text-lg">DNS Resolution Error</h3>
             <p className="text-slate-600 dark:text-slate-400 text-sm">{error}</p>
             <button
-              onClick={() => fetchIPData(activeIp || undefined)}
+              onClick={() => fetchIPData(activeLookup || undefined)}
               className="px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs cursor-pointer transition-all shadow-[0_0_15px_rgba(6,182,212,0.3)]"
             >
               Retry Node Handshake
@@ -286,20 +295,21 @@ export default function HomePage() {
               {/* Dynamic top light bar */}
               <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-cyan-500 to-transparent"></div>
               
-              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-cyan-600 dark:text-cyan-400">
-                Your Public IP Address
+              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-cyan-600 dark:text-cyan-400 [overflow-wrap:anywhere]">
+                {activeLookup ? `Results for ${activeLookup}` : "Your Public IP Address"}
               </span>
               
               <form onSubmit={handleSearch} className="my-4 space-y-4">
                 <div className="flex items-center justify-center gap-3 max-w-md mx-auto border-b border-slate-200 dark:border-white/5 focus-within:border-cyan-500/50 transition-colors pb-1.5">
                   <input
                     type="text"
+                    aria-label="IP address or domain"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Enter IP or Domain..."
                     className="w-full text-center text-xl sm:text-2xl md:text-3xl font-extrabold font-mono text-slate-900 dark:text-white bg-transparent border-none outline-none focus:ring-0 placeholder-slate-400 dark:placeholder-slate-700 tracking-tight break-all"
                   />
-                  {searchQuery !== data.ip && (
+                  {searchQuery.trim() && searchQuery.trim() !== (activeLookup ?? data.ip) && (
                     <button
                       type="submit"
                       className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-[10px] cursor-pointer transition-all shadow-[0_0_10px_rgba(6,182,212,0.25)] shrink-0 font-mono uppercase"
@@ -312,6 +322,11 @@ export default function HomePage() {
                   </div>
                 </div>
               </form>
+              {activeLookup && (
+                <p className="mb-3 text-sm font-mono text-slate-600 dark:text-slate-400 [overflow-wrap:anywhere]">
+                  Resolved IP: <strong className="text-slate-900 dark:text-white">{data.ip}</strong>
+                </p>
+              )}
 
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <button
@@ -331,13 +346,13 @@ export default function HomePage() {
                   )}
                 </button>
                 <button
-                  onClick={() => fetchIPData(activeIp || undefined)}
+                  onClick={() => fetchIPData(activeLookup || undefined)}
                   className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 text-xs font-semibold text-slate-700 dark:text-white transition-all duration-300 cursor-pointer hover:bg-slate-100 dark:hover:bg-white/10"
                 >
                   <RefreshCw className="h-3.5 w-3.5 text-slate-505 dark:text-slate-400" />
                   <span>Refresh Node</span>
                 </button>
-                {activeIp && (
+                {activeLookup && (
                   <button
                     onClick={handleReset}
                     className="flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-50/50 dark:bg-cyan-500/10 border border-cyan-500/20 dark:border-cyan-500/20 hover:border-cyan-500/40 dark:hover:border-cyan-400/40 text-xs font-semibold text-cyan-700 dark:text-white transition-all duration-300 cursor-pointer hover:bg-cyan-50 dark:hover:bg-cyan-500/20"
@@ -400,34 +415,45 @@ export default function HomePage() {
                     </div>
                   </div>
                   
-                  <div className="flex items-start gap-4">
-                    <Globe className="h-5 w-5 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">COORDINATES</span>
-                      <span className="text-slate-900 dark:text-white font-semibold pt-0.5 block">{data.latitude.toFixed(4)}, {data.longitude.toFixed(4)}</span>
-                    </div>
+                  <div>
+                    <h4 className="font-semibold text-slate-900 dark:text-white">Approximate IP location</h4>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">This does not show an exact address or GPS position.</p>
                   </div>
+                  {coordinates ? (
+                    <>
+                        <div className="flex items-start gap-4">
+                          <Globe className="h-5 w-5 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">COORDINATES</span>
+                            <span className="text-slate-900 dark:text-white font-semibold pt-0.5 block">{coordinates[0].toFixed(4)}, {coordinates[1].toFixed(4)}</span>
+                          </div>
+                        </div>
 
-                  {/* Embedded Google Map */}
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${data.latitude},${data.longitude}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="relative block w-full h-44 rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/50 cursor-pointer group/map mt-2 shadow-[0_4px_20px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.5)]"
-                  >
-                    <iframe
-                      width="100%"
-                      height="100%"
-                      style={{ border: 0, pointerEvents: "none" }}
-                      loading="lazy"
-                      src={`https://maps.google.com/maps?q=${data.latitude},${data.longitude}&t=&z=11&ie=UTF8&iwloc=&output=embed`}
-                    ></iframe>
-                    <div className="absolute inset-0 bg-cyan-500/0 hover:bg-cyan-500/5 transition-colors duration-300 flex items-center justify-center">
-                      <span className="opacity-0 group-hover/map:opacity-100 transition-opacity duration-300 bg-white/95 dark:bg-slate-950/90 border border-cyan-500/30 text-[10px] text-cyan-600 dark:text-cyan-400 font-mono px-2 py-1 rounded shadow-sm">
-                        Open Google Maps
-                      </span>
-                    </div>
-                  </a>
+                        {/* Embedded Google Map */}
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${coordinates[0]},${coordinates[1]}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="relative block w-full h-44 rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/50 cursor-pointer group/map mt-2 shadow-[0_4px_20px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.5)]"
+                        >
+                          <iframe
+                            title="Approximate IP location"
+                            width="100%"
+                            height="100%"
+                            style={{ border: 0, pointerEvents: "none" }}
+                            loading="lazy"
+                            src={`https://maps.google.com/maps?q=${coordinates[0]},${coordinates[1]}&t=&z=11&ie=UTF8&iwloc=&output=embed`}
+                          ></iframe>
+                          <div className="absolute inset-0 bg-cyan-500/0 hover:bg-cyan-500/5 transition-colors duration-300 flex items-center justify-center">
+                            <span className="opacity-0 group-hover/map:opacity-100 transition-opacity duration-300 bg-white/95 dark:bg-slate-950/90 border border-cyan-500/30 text-[10px] text-cyan-600 dark:text-cyan-400 font-mono px-2 py-1 rounded shadow-sm">
+                              Open Google Maps
+                            </span>
+                          </div>
+                        </a>
+                    </>
+                  ) : (
+                    <p className="text-xs text-slate-600 dark:text-slate-400">Map coordinates unavailable.</p>
+                  )}
                 </div>
               </motion.div>
 
@@ -485,66 +511,48 @@ export default function HomePage() {
                 className="space-y-6"
               >
                 <div className="border-b border-slate-200 dark:border-cyan-500/20 pb-2">
-                  <h3 className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400 tracking-widest uppercase">03 // Security & Client Audit</h3>
+                  <h3 className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400 tracking-widest uppercase">03 // Privacy Signals</h3>
                 </div>
                 <div className="space-y-5 font-mono text-xs">
-                  {/* Security indicators */}
+                  {/* Privacy indicators do not assess whether an IP is malicious. */}
                   <div className="space-y-3.5 border-b border-slate-100 dark:border-white/5 pb-5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">VPN Tunnel:</span>
-                      <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${data.security.vpn ? "bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-transparent" : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-transparent"}`}>
-                        {data.security.vpn ? "DETECTED" : "CLEAN"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Proxy Shield:</span>
-                      <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${data.security.proxy ? "bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-transparent" : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-transparent"}`}>
-                        {data.security.proxy ? "DETECTED" : "CLEAN"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Tor Exit Node:</span>
-                      <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${data.security.tor ? "bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-transparent" : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-transparent"}`}>
-                        {data.security.tor ? "DETECTED" : "CLEAN"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Cloud Hosting:</span>
-                      <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${data.security.hosting ? "bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-transparent" : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-transparent"}`}>
-                        {data.security.hosting ? "DATACENTER" : "RESIDENTIAL"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-slate-500">Risk Assessment:</span>
-                      <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded border ${
-                        data.security.riskLevel === "High" ? "bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/20" :
-                        data.security.riskLevel === "Medium" ? "bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-500/20" :
-                        "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20"
-                      }`}>
-                        {data.security.riskLevel.toUpperCase()} RISK
-                      </span>
-                    </div>
+                    {([
+                      ["VPN Tunnel", data.security.vpn],
+                      ["Proxy", data.security.proxy],
+                      ["Tor Exit Node", data.security.tor],
+                      ["Cloud Hosting", data.security.hosting],
+                    ] as const).map(([label, value]) => (
+                      <div key={label} className="flex items-center justify-between">
+                        <span className="text-slate-500">{label}:</span>
+                        <span className={`font-bold px-2 py-0.5 rounded text-[10px] border ${signalColor(value)}`}>
+                          {signalLabel(value)}
+                        </span>
+                      </div>
+                    ))}
+                    <p className="text-slate-600 dark:text-slate-400">These signals do not tell you whether an IP is safe or malicious.</p>
                   </div>
 
-                  {/* Client device stats */}
-                  <div className="space-y-3.5 pt-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Operating System:</span>
-                      <span className="text-slate-900 dark:text-white font-semibold">{clientInfo?.os}</span>
+                  {!activeLookup && clientInfo && (
+                    <div className="space-y-3.5 pt-1">
+                      <h4 className="font-semibold text-slate-900 dark:text-white">My device</h4>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Operating System:</span>
+                        <span className="text-slate-900 dark:text-white font-semibold">{clientInfo?.os}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Web Browser:</span>
+                        <span className="text-slate-900 dark:text-white font-semibold">{clientInfo?.browser}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Display Grid:</span>
+                        <span className="text-slate-900 dark:text-white font-semibold">{clientInfo?.resolution}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Client Clock:</span>
+                        <span className="text-slate-900 dark:text-white font-semibold font-bold">{clientInfo?.localTime} @ {liveClock}</span>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Web Browser:</span>
-                      <span className="text-slate-900 dark:text-white font-semibold">{clientInfo?.browser}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Display Grid:</span>
-                      <span className="text-slate-900 dark:text-white font-semibold">{clientInfo?.resolution}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Client Clock:</span>
-                      <span className="text-slate-900 dark:text-white font-semibold font-bold">{clientInfo?.localTime} @ {liveClock}</span>
-                    </div>
-                  </div>
+                  )}
                 </div>
               </motion.div>
 

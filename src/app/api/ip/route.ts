@@ -14,17 +14,16 @@ interface IPDataResponse {
   countryFlagUrl: string;
   postal: string;
   timezone: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   asn: string;
   isp: string;
   organization: string;
   security: {
-    vpn: boolean;
-    proxy: boolean;
-    tor: boolean;
-    hosting: boolean;
-    riskLevel: "Low" | "Medium" | "High";
+    vpn: boolean | null;
+    proxy: boolean | null;
+    tor: boolean | null;
+    hosting: boolean | null;
   };
   isLocalHost: boolean;
 }
@@ -79,88 +78,30 @@ function getClientIp(req: NextRequest): string {
   return "::1";
 }
 
-// Heuristics threat detector based on ISP/Org/Hostname text
-// Accurate VPN/Proxy detector using proxycheck.io with local fallback
-async function checkVpnProxy(ip: string, org: string = "", hostname: string = "") {
-  if (ip && ip !== "127.0.0.1" && ip !== "::1" && !isPrivateIp(ip)) {
-    try {
-      const response = await fetch(`http://proxycheck.io/v2/${encodeURIComponent(ip)}?vpn=1&asn=1`, {
-        cache: "no-store",
-        signal: AbortSignal.timeout(3000), // 3 second timeout
-      });
-      if (response.ok) {
-        const data = await response.json();
-        if (data.status === "ok" && data[ip]) {
-          const ipData = data[ip];
-          const isProxy = ipData.proxy === "yes";
-          const isVpn = ipData.type === "VPN" || ipData.type === "VPN/Proxy";
-          const isTor = ipData.type === "TOR" || ipData.type === "Tor Exit Node";
-          const isHosting = ipData.type === "Hosting" || ipData.type === "Business/Hosting";
+// Only explicit provider detections are known; an error is not a negative result.
+async function checkVpnProxy(ip: string): Promise<IPDataResponse["security"]> {
+  const unknown = { vpn: null, proxy: null, tor: null, hosting: null };
+  if (!ip || isPrivateIp(ip)) return unknown;
 
-          let riskLevel: "Low" | "Medium" | "High" = "Low";
-          if (isTor || isVpn || isProxy) {
-            riskLevel = "High";
-          } else if (isHosting) {
-            riskLevel = "Medium";
-          }
-
-          return {
-            vpn: isVpn,
-            proxy: isProxy,
-            tor: isTor,
-            hosting: isHosting,
-            riskLevel
-          };
-        }
-      }
-    } catch (e) {
-      console.error("proxycheck.io API lookup failed, falling back to heuristics:", e);
-    }
+  try {
+    const response = await fetch(`https://proxycheck.io/v3/${encodeURIComponent(ip)}?tag=0`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok) return unknown;
+    const result = await response.json();
+    const detections = result[ip]?.detections;
+    if (!["ok", "warning"].includes(result.status) || !detections) return unknown;
+    const reported = (value: unknown) => typeof value === "boolean" ? value : null;
+    return {
+      vpn: reported(detections.vpn),
+      proxy: reported(detections.proxy),
+      tor: reported(detections.tor),
+      hosting: reported(detections.hosting),
+    };
+  } catch {
+    return unknown;
   }
-
-  // Improved Heuristic Fallback
-  const text = `${org} ${hostname}`.toLowerCase();
-  
-  const hostingKeywords = [
-    "amazon", "aws", "google cloud", "google llc", "microsoft", "azure", 
-    "digitalocean", "linode", "hetzner", "ovh", "datacenter", "hosting", 
-    "cloudflare", "server", "web services", "vultr", "leaseweb", "fastly",
-    "akamai", "contabo", "liquid web", "scaleway", "oracle cloud", "m247",
-    "cogent", "ovh SAS", "servers", "host", "hostgator", "bluehost", "godaddy",
-    "dreamhost", "namecheap", "siteground", "a2hosting", "softlayer"
-  ];
-  
-  const vpnKeywords = [
-    "vpn", "nordvpn", "expressvpn", "surfshark", "protonvpn", "mullvad", 
-    "pia", "private internet access", "windscribe", "cyberghost", "tunnelbear",
-    "hide.me", "vyprvpn", "hotspot shield", "ipvanish", "ivacy", "fastly vpn",
-    "torguard", "strongvpn", "tunnel", "purevpn", "hideguard", "zenmate",
-    "m247", "datacamp", "clouvider", "packethub", "misaka", "quadranet", "sharkouter"
-  ];
-  
-  const torKeywords = [
-    "tor exit", "tor relay", "onion router", "tor-exit", "tor-relay", "exit node", "tor exit node"
-  ];
-  
-  const isHosting = hostingKeywords.some(kw => text.includes(kw));
-  const isTor = torKeywords.some(kw => text.includes(kw));
-  const isVpn = vpnKeywords.some(kw => text.includes(kw));
-  const isProxy = isVpn;
-
-  let riskLevel: "Low" | "Medium" | "High" = "Low";
-  if (isTor || isVpn || isProxy) {
-    riskLevel = "High";
-  } else if (isHosting) {
-    riskLevel = "Medium";
-  }
-
-  return {
-    vpn: isVpn,
-    proxy: isProxy,
-    tor: isTor,
-    hosting: isHosting,
-    riskLevel
-  };
 }
 
 export async function GET(req: NextRequest) {
@@ -247,14 +188,13 @@ export async function GET(req: NextRequest) {
     const postal = data.postal || "N/A";
     const timezone = data.timezone || "UTC";
 
-    // Split coords safely
-    let latitude = 0;
-    let longitude = 0;
-    if (data.loc) {
-      const parts = data.loc.split(",");
-      latitude = parseFloat(parts[0]) || 0;
-      longitude = parseFloat(parts[1]) || 0;
-    }
+    // Missing or invalid coordinates must not become a real map pin at 0,0.
+    const parts = typeof data.loc === "string" ? data.loc.split(",") : [];
+    const [lat, lon] = parts.map((value: string) => value.trim() ? Number(value) : NaN);
+    const hasCoordinates = parts.length === 2 && Number.isFinite(lat) && Number.isFinite(lon)
+      && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    const latitude = hasCoordinates ? lat : null;
+    const longitude = hasCoordinates ? lon : null;
 
     // Parse Org/ISP
     // Format is usually: "AS15169 Google LLC"
@@ -272,8 +212,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Security indicator heuristics
-    const security = await checkVpnProxy(ip, data.org || "", hostname);
+    const security = await checkVpnProxy(ip);
 
     const countryFlagUrl = `https://flagcdn.com/w80/${countryCode.toLowerCase()}.png`;
 
