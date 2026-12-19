@@ -44,7 +44,7 @@ export default function WorldMap({
   ];
 
   return (
-    <div className="absolute inset-0 z-0 h-full w-full overflow-hidden bg-white dark:bg-slate-950/90 select-none transition-colors duration-300">
+    <div className="knowurip-world-map absolute inset-0 z-0 h-full w-full overflow-hidden bg-white dark:bg-slate-950/90 select-none transition-colors duration-300">
       {/* Grid Overlay for Cyberpunk/Network look */}
       <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(100,116,139,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(100,116,139,0.04)_1px,transparent_1px)] bg-[size:40px_40px]"></div>
 
