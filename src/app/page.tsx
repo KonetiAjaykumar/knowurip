@@ -211,7 +211,7 @@ export default function HomePage() {
     : null;
 
   return (
-    <div className="relative min-h-[calc(100vh-8rem)] overflow-hidden flex flex-col justify-between bg-white dark:bg-slate-950 transition-colors duration-300">
+    <div className="knowurip-dashboard relative min-h-[calc(100vh-8rem)] overflow-hidden flex flex-col justify-between bg-white dark:bg-slate-950 transition-colors duration-300">
       {/* Background Animated Map Component */}
       {data && !loading && !error && (
         <WorldMap
